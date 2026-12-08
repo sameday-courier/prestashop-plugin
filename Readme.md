@@ -4,6 +4,10 @@ If your are facing some issues when working with our solution our you want to le
 
 ## Changelog
 
+### 1.8.15
+- Fixed PrestaShop 9 Ajax authorization: front-office locker token no longer authorizes AWB generate/cancel/PDF/history; those actions require a logged-in employee and per-session admin CSRF.
+- Fixed critical SQL injection when saving the selected locker at checkout (`store_locker`): locker fields are sanitized and persisted via escaped PrestaShop DB update; requests are limited to the current session cart.
+
 ### 1.8.14
 - Paginated lockers and pickup-points lists on the module configure page via a reusable HelperList pagination helper.
 - Updated bundled Sameday PHP SDK (adds AWB status sync API support).

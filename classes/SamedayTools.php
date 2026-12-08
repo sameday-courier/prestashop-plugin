@@ -133,8 +133,8 @@ class SamedayTools
     }
 
     /**
-     * Front/back module AJAX token (must NOT use Tools::getAdminToken on PS9 —
-     * that returns a Symfony employee CSRF token and breaks FO checkout).
+     * Front-office locker Ajax token only (not for AWB/bulk admin actions).
+     * Must NOT use Tools::getAdminToken on PS9 — that returns a Symfony employee CSRF token.
      *
      * @return string
      */
@@ -163,8 +163,56 @@ class SamedayTools
     }
 
     /**
-     * Use front controllers only on PS9 where modules/*.php is blocked.
-     * Keep legacy scripts on PS8 and older so existing BO/FO flows remain unchanged.
+     * Back-office Ajax controller CSRF token (employee session bound).
+     *
+     * @return string
+     */
+    public static function getAdminAjaxToken()
+    {
+        return Tools::getAdminTokenLite(SamedayAjaxHandler::ADMIN_AJAX_CONTROLLER);
+    }
+
+    /**
+     * Hidden ModuleAdminController URL for privileged Ajax.
+     *
+     * @param array $params
+     *
+     * @return string
+     */
+    public static function getAdminAjaxUrl(array $params = [])
+    {
+        $link = Context::getContext()->link;
+        if ($link && method_exists($link, 'getAdminLink')) {
+            $query = array_merge(['ajax' => 1], $params);
+
+            return $link->getAdminLink(
+                SamedayAjaxHandler::ADMIN_AJAX_CONTROLLER,
+                true,
+                [],
+                array_filter(
+                    $query,
+                    static function ($value) {
+                        return $value !== null && $value !== '';
+                    }
+                )
+            );
+        }
+
+        return self::appendQueryParams(
+            'index.php',
+            array_merge(
+                [
+                    'controller' => SamedayAjaxHandler::ADMIN_AJAX_CONTROLLER,
+                    'token' => self::getAdminAjaxToken(),
+                ],
+                $params
+            )
+        );
+    }
+
+    /**
+     * Front-office endpoints only (locker store, etc.).
+     * Privileged AWB/bulk actions must use getAdminAjaxUrl().
      *
      * @param string $controller
      * @param string $legacyScript

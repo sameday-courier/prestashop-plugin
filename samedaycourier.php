@@ -64,8 +64,6 @@ class SamedayCourier extends CarrierModule
     /**
      * @var string
      */
-    protected $ajaxRoute;
-
     /**
      * @var array
      */
@@ -181,7 +179,7 @@ class SamedayCourier extends CarrierModule
         $this->name = 'samedaycourier';
         $this->tab = 'shipping_logistics';
 
-        $this->version = '1.8.14';
+        $this->version = '1.8.15';
         $this->author = 'Sameday Courier';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -197,11 +195,22 @@ class SamedayCourier extends CarrierModule
         $this->logger = new FileLogger(0);
         $this->logger->setFilename(__DIR__ . '/log/' . md5(date('Ymd')) . '_sameday.log');
         $this->messages = array();
-        $this->ajaxRoute = SamedayTools::getEndpointUrl('ajax', 'ajax.php', [
-            'token' => SamedayTools::getCronUrlToken(),
-        ]);
         $this->generalHelper = new SamedayGeneralHelper();
         $this->samedayApiHelper = new SamedayApiHelper();
+    }
+
+    /**
+     * Lazy BO Ajax URL (needs admin context + installed tab).
+     *
+     * @return string
+     */
+    private function getAdminOrderAjaxRoute()
+    {
+        $this->ensureAdminAjaxTab();
+
+        return SamedayTools::appendQueryParams(SamedayTools::getAdminAjaxUrl(), [
+            'token' => SamedayTools::getAdminAjaxToken(),
+        ]);
     }
 
     private function getMajorVersion(): int
@@ -302,6 +311,7 @@ class SamedayCourier extends CarrierModule
         }
 
         $result = parent::install()
+            && $this->installAdminAjaxTab()
             && $this->registerHook('actionCarrierUpdate')
             && $this->registerHook('displayAdminAfterHeader')
             && $this->registerHook('actionValidateOrder')
@@ -376,6 +386,8 @@ class SamedayCourier extends CarrierModule
         }
 
         include __DIR__ . '/sql/uninstall.php';
+
+        $this->uninstallAdminAjaxTab();
 
         return parent::uninstall();
     }
@@ -1144,14 +1156,13 @@ class SamedayCourier extends CarrierModule
      */
     private function generateAddPickupPointForm(): string
     {
+        $this->ensureAdminAjaxTab();
         $this->context->smarty->assign([
             'countries' => [SamedayConstants::DEFAULTS_COUNTRIES[$this->generalHelper->getHostCountry()]],
             'counties' => $this->samedayApiHelper->getSamedayCounties(),
             'cities' => $this->samedayApiHelper->getSamedayCities(),
-            'token' => SamedayTools::isPrestaShop9()
-                ? SamedayTools::getModuleAjaxToken()
-                : Tools::getAdminToken('Samedaycourier'),
-            'changeCountyAction' => SamedayTools::getEndpointUrl('ajax', 'ajax.php'),
+            'token' => SamedayTools::getAdminAjaxToken(),
+            'changeCountyAction' => SamedayTools::getAdminAjaxUrl(),
         ]);
 
         return $this->display(__FILE__, 'views/templates/admin/addNewPickupPoint.tpl');
@@ -2145,7 +2156,7 @@ class SamedayCourier extends CarrierModule
                 ),
                 'isLastMileToShow' => $isLastMileToShow,
                 'isOpenPackage' => ((int) SamedayOpenPackage::checkOrderIfIsOpenPackage($order->id)) > 0,
-                'ajaxRoute'     => $this->ajaxRoute,
+                'ajaxRoute'     => $this->getAdminOrderAjaxRoute() . '&action=awb_history',
                 'messages' => $this->messages
             )
         );
@@ -3422,21 +3433,68 @@ class SamedayCourier extends CarrierModule
 
     public function getBulkAwbAjaxUrl(): string
     {
-        return SamedayTools::getEndpointUrl('ajax', 'ajax.php');
+        $this->ensureAdminAjaxTab();
+
+        return SamedayTools::getAdminAjaxUrl();
     }
 
     /**
-     * Token embedded in BO orders list for bulk AJAX.
-     * PS9: module AJAX token (FO controllers cannot rely on employee isLoggedBack / AdminOrders CSRF).
-     * Older PS: AdminOrders token (unchanged).
+     * Employee-session CSRF for BO bulk / AWB Ajax.
      */
     public function getBulkAwbAdminToken(): string
     {
-        if (SamedayTools::isPrestaShop9()) {
-            return SamedayTools::getModuleAjaxToken();
+        $this->ensureAdminAjaxTab();
+
+        return SamedayTools::getAdminAjaxToken();
+    }
+
+    /**
+     * @return bool
+     */
+    public function installAdminAjaxTab()
+    {
+        $className = SamedayAjaxHandler::ADMIN_AJAX_CONTROLLER;
+        if (Tab::getIdFromClassName($className)) {
+            return true;
         }
 
-        return Tools::getAdminTokenLite('AdminOrders');
+        $tab = new Tab();
+        $tab->active = true;
+        $tab->class_name = $className;
+        $tab->module = $this->name;
+        $tab->id_parent = -1;
+        $tab->name = [];
+        foreach (Language::getLanguages(false) as $language) {
+            $tab->name[(int) $language['id_lang']] = 'Sameday Ajax';
+        }
+
+        return (bool) $tab->add();
+    }
+
+    /**
+     * @return bool
+     */
+    public function uninstallAdminAjaxTab()
+    {
+        $idTab = (int) Tab::getIdFromClassName(SamedayAjaxHandler::ADMIN_AJAX_CONTROLLER);
+        if ($idTab <= 0) {
+            return true;
+        }
+
+        $tab = new Tab($idTab);
+        if (!Validate::isLoadedObject($tab)) {
+            return true;
+        }
+
+        return (bool) $tab->delete();
+    }
+
+    /**
+     * @return void
+     */
+    public function ensureAdminAjaxTab()
+    {
+        $this->installAdminAjaxTab();
     }
 
     /**

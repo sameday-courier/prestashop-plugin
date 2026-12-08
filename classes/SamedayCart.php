@@ -16,14 +16,26 @@ class SamedayCart extends CartCore
         ];
     }
 
+    /**
+     * Persist only the locker column via PrestaShop Db::update (values are escaped).
+     *
+     * @param bool $null_values
+     * @param bool $auto_date
+     *
+     * @return bool
+     */
     public function save($null_values = false, $auto_date = true)
     {
-        $sql = sprintf("UPDATE %s SET `sameday_locker` = '%s' WHERE `id_cart` = '%s'",
-            _DB_PREFIX_ . self::$definition['table'],
-            $this->sameday_locker,
-            (int) $this->id
-        );
+        if (!(int) $this->id) {
+            return false;
+        }
 
-        Db::getInstance()->execute($sql);
+        return (bool) Db::getInstance()->update(
+            self::$definition['table'],
+            [
+                'sameday_locker' => pSQL((string) $this->sameday_locker, true),
+            ],
+            'id_cart = ' . (int) $this->id
+        );
     }
 }

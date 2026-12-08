@@ -1,10 +1,14 @@
 <?php
 /**
- * Shared AJAX / endpoint logic for legacy ajax.php and ModuleFrontController.
+ * Shared AJAX / endpoint logic for legacy ajax.php, ModuleFrontController and ModuleAdminController.
  */
 
 class SamedayAjaxHandler
 {
+    const ADMIN_AJAX_CONTROLLER = 'AdminSamedayCourierAjax';
+
+    const LOCKER_TEXT_MAX_LENGTH = 255;
+
     /** @var string[] */
     public static $bulkActions = [
         'bulk_generate_awb',
@@ -60,19 +64,7 @@ class SamedayAjaxHandler
             return;
         }
 
-        if (!Module::isInstalled(SamedayConstants::MODULE_NAME)
-            || !SamedayTools::isValidCronUrlToken(Tools::getValue('token'))
-        ) {
-            die('Bad token');
-        }
-
-        if (Tools::getValue('awb_id')) {
-            self::handleCronAwbHistory((int) Tools::getValue('awb_id'));
-
-            return;
-        }
-
-        die('No records');
+        die('Bad request');
     }
 
     /**
@@ -84,23 +76,8 @@ class SamedayAjaxHandler
     {
         header('Content-Type: application/json');
 
-        $token = (string) Tools::getValue('token');
-        $authorized = false;
-
-        // PS9: FO ModuleFrontController has no BO employee cookie — accept module AJAX token.
-        if (SamedayTools::isPrestaShop9() && SamedayTools::isValidModuleAjaxToken($token)) {
-            $authorized = true;
-        }
-
-        if (!$authorized) {
-            $employee = self::resolveBackOfficeEmployee();
-            if (!$employee || !(int) $employee->id) {
-                die(json_encode(['success' => false, 'error' => 'Unauthorized']));
-            }
-
-            if ($token !== Tools::getAdminTokenLite('AdminOrders')) {
-                die(json_encode(['success' => false, 'error' => 'Bad token']));
-            }
+        if (!self::authorizeAdminAjaxRequest()) {
+            die(json_encode(['success' => false, 'error' => 'Unauthorized']));
         }
 
         if (!Module::isInstalled(SamedayConstants::MODULE_NAME)) {
@@ -211,7 +188,7 @@ class SamedayAjaxHandler
      */
     public static function handleChangeCounty()
     {
-        if (!self::isValidFrontAjaxToken(Tools::getValue('token'))) {
+        if (!self::authorizeAdminAjaxRequest()) {
             die('Bad request!');
         }
 
@@ -226,26 +203,34 @@ class SamedayAjaxHandler
      */
     public static function handleStoreLocker()
     {
+        header('Content-Type: application/json');
+
         if (!self::isValidFrontAjaxToken(Tools::getValue('token'))) {
             die('Bad request!');
         }
 
         $locker = self::parseLockerPayload(Tools::getValue('locker'));
-        if (!$locker || empty($locker->locker_id)) {
+        $lockerId = $locker ? (int) ($locker->locker_id ?? 0) : 0;
+        if ($lockerId <= 0) {
+            die(json_encode(['message' => 'Something went wrong and locker could not be saved!']));
+        }
+
+        $idCart = (int) Tools::getValue('idCart');
+        if ($idCart <= 0 || !self::isCurrentSessionCart($idCart)) {
             die(json_encode(['message' => 'Something went wrong and locker could not be saved!']));
         }
 
         $lockerPayload = json_encode(
             [
-                'locker_id' => $locker->locker_id,
-                'locker_name' => $locker->locker_name ?? '',
-                'locker_address' => $locker->locker_address ?? '',
-                'ooh_type' => isset($locker->ooh_type) ? $locker->ooh_type : 0,
+                'locker_id' => $lockerId,
+                'locker_name' => self::sanitizeLockerText($locker->locker_name ?? ''),
+                'locker_address' => self::sanitizeLockerText($locker->locker_address ?? ''),
+                'ooh_type' => (int) ($locker->ooh_type ?? 0),
             ],
             JSON_UNESCAPED_UNICODE
         );
 
-        $samedayCart = new SamedayCart((int) Tools::getValue('idCart'));
+        $samedayCart = new SamedayCart($idCart);
         if (!(int) $samedayCart->id) {
             die(json_encode(['message' => 'Something went wrong and locker could not be saved!']));
         }
@@ -260,7 +245,6 @@ class SamedayAjaxHandler
             die(json_encode(['message' => 'Something went wrong and locker could not be saved!']));
         }
 
-        header('Content-Type: application/json');
         die(json_encode(['message' => 'Locker updated!', 'success' => true]));
     }
 
@@ -281,37 +265,101 @@ class SamedayAjaxHandler
             return null;
         }
 
-        $decoded = json_decode($raw, false);
+        $decoded = json_decode($raw);
+        if (json_last_error() === JSON_ERROR_NONE && is_object($decoded)) {
+            return $decoded;
+        }
 
-        return is_object($decoded) ? $decoded : null;
+        return null;
     }
 
     /**
-     * @param int $awbId
+     * @param mixed $value
+     * @param int $maxLength
      *
-     * @return void
+     * @return string
      */
-    public static function handleCronAwbHistory($awbId)
+    private static function sanitizeLockerText($value, $maxLength = self::LOCKER_TEXT_MAX_LENGTH)
     {
-        /** @var SamedayCourier|false $module */
-        $module = Module::getInstanceByName(SamedayConstants::MODULE_NAME);
-        if (!$module || !$module->active) {
-            die('No records');
+        $value = trim(strip_tags((string) $value));
+        $maxLength = (int) $maxLength;
+        if ($maxLength > 0 && Tools::strlen($value) > $maxLength) {
+            $value = Tools::substr($value, 0, $maxLength);
         }
 
-        header('Content-Type: application/json');
-        try {
-            die(json_encode($module->getAwbHistoryData($awbId)));
-        } catch (Exception $e) {
-            die(json_encode([
-                'success' => false,
-                'error' => $e->getMessage(),
-            ]));
-        }
+        return $value;
     }
 
     /**
-     * FO locker/county tokens: module token on PS9, legacy AdminToken on older PS.
+     * store_locker may only update the cart belonging to the current FO session.
+     *
+     * @param int $idCart
+     *
+     * @return bool
+     */
+    private static function isCurrentSessionCart($idCart)
+    {
+        $idCart = (int) $idCart;
+        if ($idCart <= 0) {
+            return false;
+        }
+
+        $context = Context::getContext();
+        if (!empty($context->cart) && (int) $context->cart->id === $idCart) {
+            return true;
+        }
+
+        if (!empty($context->cookie) && (int) $context->cookie->id_cart === $idCart) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Employee session + per-session admin CSRF for privileged Ajax.
+     *
+     * @return bool
+     */
+    public static function authorizeAdminAjaxRequest()
+    {
+        $employee = self::resolveBackOfficeEmployee();
+        if (!$employee || !(int) $employee->id) {
+            return false;
+        }
+
+        return self::isValidAdminAjaxToken(Tools::getValue('token'));
+    }
+
+    /**
+     * @param string $token
+     *
+     * @return bool
+     */
+    public static function isValidAdminAjaxToken($token)
+    {
+        $token = (string) $token;
+        if ($token === '') {
+            return false;
+        }
+
+        $allowed = [
+            Tools::getAdminTokenLite(self::ADMIN_AJAX_CONTROLLER),
+            Tools::getAdminTokenLite('AdminOrders'),
+        ];
+
+        foreach ($allowed as $expected) {
+            if (is_string($expected) && $expected !== '' && hash_equals($expected, $token)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * FO locker tokens: module token on PS9, legacy AdminToken on older PS.
+     * Must never authorize AWB/bulk admin actions.
      *
      * @param string $token
      *
@@ -327,7 +375,7 @@ class SamedayAjaxHandler
     }
 
     /**
-     * Resolve BO employee when the request hits a front controller (PS9-safe).
+     * Resolve BO employee from the current admin session only.
      *
      * @return Employee|null
      */
@@ -343,18 +391,6 @@ class SamedayAjaxHandler
             }
         }
 
-        $employeeId = (int) Tools::getValue('employee_id');
-        if ($employeeId <= 0) {
-            return null;
-        }
-
-        $employee = new Employee($employeeId);
-        if (!Validate::isLoadedObject($employee) || !(int) $employee->active) {
-            return null;
-        }
-
-        $context->employee = $employee;
-
-        return $employee;
+        return null;
     }
 }
