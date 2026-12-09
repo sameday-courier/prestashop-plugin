@@ -14,6 +14,9 @@
  * International Registered Trademark & Property of PrestaShop SA
  */
 
+use Sameday\Requests\SamedayGetServicesRequest;
+use Sameday\Sameday;
+
 if (!defined('_PS_VERSION_')) {
     exit;
 }
@@ -23,6 +26,8 @@ include (__DIR__ . '/classes/autoload.php');
 
 /**
  * Class SamedayCourier
+ *
+ * @method string l(string $string, bool|string $specific = false, ?string $locale = null)
  */
 class SamedayCourier extends CarrierModule
 {
@@ -370,7 +375,7 @@ class SamedayCourier extends CarrierModule
         Configuration::deleteByName('SAMEDAY_COD_REFERENCES');
 
         $queryHelper = new SamedayGeneralQueryHelper();
-        if ($queryHelper->isTableExists(_DB_PREFIX_ . SamedayService::TABLE_NAME)) {
+        if ($queryHelper->isTableExists(SamedayService::TABLE_NAME)) {
             $services = SamedayService::getAllServices();
             if (is_array($services)) {
                 foreach ($services as $service) {
@@ -481,7 +486,7 @@ class SamedayCourier extends CarrierModule
         $crossborderLockerService = null;
 
         do {
-            $servicesRequest = new \Sameday\Requests\SamedayGetServicesRequest();
+            $servicesRequest = new SamedayGetServicesRequest();
             $servicesRequest->setPage($page++);
 
             if (Configuration::get('SAMEDAY_DEBUG_MODE', 0)) {
@@ -489,7 +494,7 @@ class SamedayCourier extends CarrierModule
                 $this->log($servicesRequest, SamedayConstants::DEBUG);
             }
 
-            $sameday = new \Sameday\Sameday($client);
+            $sameday = new Sameday($client);
 
             try {
                 $response = $sameday->getServices($servicesRequest);
@@ -1499,7 +1504,7 @@ class SamedayCourier extends CarrierModule
     private function importPickupPoints()
     {
         $client = $this->samedayApiHelper->getSamedayClient();
-        $sameday = new \Sameday\Sameday($client);
+        $sameday = new Sameday($client);
 
         $remotePickupPoints = [];
         $page = 1;
@@ -1572,7 +1577,7 @@ class SamedayCourier extends CarrierModule
     public function importLockers()
     {
         $client = $this->samedayApiHelper->getSamedayClient();
-        $sameday = new \Sameday\Sameday($client);
+        $sameday = new Sameday($client);
 
         $remoteLockers = [];
         $page = 1;
@@ -1629,7 +1634,7 @@ class SamedayCourier extends CarrierModule
                     'sameday_id' => (int) $locker['id_locker']
                 );
             },
-            SamedayLocker::getLockers(true)
+            SamedayLocker::getLockers()
         );
 
         // Delete local lockers that aren't present in remote lockers anymore.
@@ -1717,7 +1722,7 @@ class SamedayCourier extends CarrierModule
         $pickupPoint = SamedayPickupPoint::getDefaultPickupPoint();
         $weight = $params->getTotalWeight() < 1 ? 1 : $params->getTotalWeight();
 
-        $sameday = new \Sameday\Sameday($this->samedayApiHelper->getSamedayClient());
+        $sameday = new Sameday($this->samedayApiHelper->getSamedayClient());
         $request = new \Sameday\Requests\SamedayPostAwbEstimationRequest(
             $pickupPoint['id_pickup_point'],
             null,
@@ -1807,11 +1812,7 @@ class SamedayCourier extends CarrierModule
             try {
                 Db::getInstance()->delete(
                     $table,
-                    sprintf(
-                        "%s = '%s'",
-                        'id_carrier',
-                        $carrier->id
-                    )
+                    'id_carrier = ' . (int) $carrier->id
                 );
             } catch (Exception $exception) { return; }
         }
@@ -1869,7 +1870,7 @@ class SamedayCourier extends CarrierModule
                             'id_range_price' => (int) $rangePrice->id,
                             'id_range_weight' => null,
                             'id_zone' => (int) $zone['id_zone'],
-                            'price' => $price
+                            'price' => (float) $price
                         ]
                     );
                 } catch (Exception $e) { return; }
@@ -2625,7 +2626,7 @@ class SamedayCourier extends CarrierModule
         $form = Tools::getAllValues();
 
         try {
-            $samedayClient = new \Sameday\Sameday($this->samedayApiHelper->getSamedayClient());
+            $samedayClient = new Sameday($this->samedayApiHelper->getSamedayClient());
         } catch (Exception $exception) {
             $this->addMessage('danger', $this->l($exception->getMessage()));
             return;
@@ -2845,7 +2846,7 @@ class SamedayCourier extends CarrierModule
         }
 
         try {
-            $sameday = new \Sameday\Sameday($this->samedayApiHelper->getSamedayClient());
+            $sameday = new Sameday($this->samedayApiHelper->getSamedayClient());
             $response = $sameday->postAwb($request);
             $samedayAwb = new SamedayAwb();
             $samedayAwb->id_order = $order->id;
@@ -2928,7 +2929,7 @@ class SamedayCourier extends CarrierModule
         $width = Tools::getValue('sameday_package_width');
         $observation = Tools::getValue('sameday_observation');
 
-        $sameday = new \Sameday\Sameday($this->samedayApiHelper->getSamedayClient());
+        $sameday = new Sameday($this->samedayApiHelper->getSamedayClient());
 
         $request = new \Sameday\Requests\SamedayPostParcelRequest(
             $awb['awb_number'],
@@ -3012,14 +3013,15 @@ class SamedayCourier extends CarrierModule
      */
     private function ensureAwbOrderStatusSchema()
     {
-        $tableName = _DB_PREFIX_ . SamedayAwb::TABLE_NAME;
+        $tableName = SamedayAwb::TABLE_NAME;
+        $prefixedTableName = bqSQL(_DB_PREFIX_ . $tableName);
         $generalHelper = new SamedayGeneralQueryHelper();
 
         if ($generalHelper->isTableExists($tableName)
             && !$generalHelper->isColumnExists($tableName, 'initial_order_status')
         ) {
             Db::getInstance()->execute(
-                'ALTER TABLE `' . $tableName . '` ADD `initial_order_status` INT(11) DEFAULT NULL'
+                'ALTER TABLE `' . $prefixedTableName . '` ADD `initial_order_status` INT(11) DEFAULT NULL'
             );
         }
 
@@ -3227,7 +3229,7 @@ class SamedayCourier extends CarrierModule
             Db::getInstance()->update(
                 'order_history',
                 [
-                    'date_add' => $now,
+                    'date_add' => pSQL($now),
                     'id_employee' => (int) $idEmployee,
                 ],
                 'id_order_history = ' . (int) $last['id_order_history']
@@ -3240,7 +3242,7 @@ class SamedayCourier extends CarrierModule
             'id_order' => (int) $orderId,
             'id_order_state' => (int) $orderStatusId,
             'id_employee' => (int) $idEmployee,
-            'date_add' => $now,
+            'date_add' => pSQL($now),
         ]);
     }
 
@@ -3513,10 +3515,10 @@ class SamedayCourier extends CarrierModule
         $awbRows = SamedayAwb::getByOrderIds([$orderId]);
 
         return SamedayOrderBulkAwb::formatForGrid(
-            $bulkRows[$orderId] ?? null,
-            $awbRows[$orderId] ?? null,
             $this,
-            $orderId
+            $orderId,
+            $bulkRows[$orderId] ?? null,
+            $awbRows[$orderId] ?? null
         );
     }
 
@@ -3580,7 +3582,7 @@ class SamedayCourier extends CarrierModule
         $summaries = [];
         $histories = [];
 
-        $sameday = new \Sameday\Sameday($this->samedayApiHelper->getSamedayClient());
+        $sameday = new Sameday($this->samedayApiHelper->getSamedayClient());
         $parcels = SamedayAwbParcel::findParcelsByAwbId($awbId);
 
         foreach ($parcels as $parcel) {
@@ -4295,7 +4297,7 @@ class SamedayCourier extends CarrierModule
         }
 
         try {
-            $sameday = new \Sameday\Sameday($this->samedayApiHelper->getSamedayClient());
+            $sameday = new Sameday($this->samedayApiHelper->getSamedayClient());
             $response = $sameday->postAwb($request);
             $samedayAwb = new SamedayAwb();
             $samedayAwb->id_order = $order->id;
@@ -4591,10 +4593,10 @@ class SamedayCourier extends CarrierModule
         foreach ($list as &$row) {
             $orderId = (int) $row['id_order'];
             $row['sameday_feedback'] = SamedayOrderBulkAwb::formatForGrid(
-                $bulkRows[$orderId] ?? null,
-                $awbRows[$orderId] ?? null,
                 $this,
-                $orderId
+                $orderId,
+                $bulkRows[$orderId] ?? null,
+                $awbRows[$orderId] ?? null
             );
         }
         unset($row);
@@ -4674,10 +4676,10 @@ class SamedayCourier extends CarrierModule
         foreach ($records as &$record) {
             $orderId = (int) $record['id_order'];
             $record['sameday_feedback'] = SamedayOrderBulkAwb::formatForGrid(
-                $bulkRows[$orderId] ?? null,
-                $awbRows[$orderId] ?? null,
                 $this,
-                $orderId
+                $orderId,
+                $bulkRows[$orderId] ?? null,
+                $awbRows[$orderId] ?? null
             );
         }
         unset($record);

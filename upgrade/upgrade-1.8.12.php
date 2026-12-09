@@ -27,12 +27,12 @@ if (!defined('_PS_VERSION_')) {
  */
 function upgrade_module_1_8_12($object)
 {
-    $tableName = _DB_PREFIX_ . SamedayAwb::TABLE_NAME;
+    $tableName = SamedayAwb::TABLE_NAME;
     $generalHelper = new SamedayGeneralQueryHelper();
 
     if (!$generalHelper->isColumnExists($tableName, 'initial_order_status')) {
         if (!Db::getInstance()->execute(
-            'ALTER TABLE `' . $tableName . '` ADD `initial_order_status` INT(11) DEFAULT NULL'
+            'ALTER TABLE `' . _DB_PREFIX_ . $tableName . '` ADD `initial_order_status` INT(11) DEFAULT NULL'
         )) {
             return false;
         }

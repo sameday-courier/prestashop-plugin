@@ -15,9 +15,9 @@ if (!defined('_PS_VERSION_')) {
 
 function upgrade_module_1_8_6($object)
 {
-    $tableName = _DB_PREFIX_ . SamedayOrderBulkAwb::TABLE_NAME;
+    $tableName = SamedayOrderBulkAwb::TABLE_NAME;
     if (false === (new SamedayGeneralQueryHelper())->isTableExists($tableName)) {
-        $query = 'CREATE TABLE `' . $tableName . "` (
+        $query = 'CREATE TABLE `' . _DB_PREFIX_ . $tableName . "` (
           `id_order` int(11) unsigned NOT NULL,
           `status` tinyint(1) NOT NULL DEFAULT '0',
           `feedback` text,

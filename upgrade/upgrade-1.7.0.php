@@ -28,7 +28,7 @@ function upgrade_module_1_7_0($object)
     $generalHelper = new SamedayGeneralQueryHelper();
 
     $generalHelper->addNewColumn(
-        _DB_PREFIX_ . SamedayOrderLocker::$definition['table'],
+        SamedayOrderLocker::$definition['table'],
         'service_code'
     );
 

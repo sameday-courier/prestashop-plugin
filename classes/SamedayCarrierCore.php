@@ -7,9 +7,10 @@ class SamedayCarrierCore extends CarrierCore
     public static function getSamedayCarrier(int $deleted = 0): array
     {
         $query = sprintf(
-            "SELECT * FROM %s WHERE `deleted` = $deleted AND `external_module_name`= '%s'",
+            "SELECT * FROM %s WHERE `deleted` = %d AND `external_module_name` = '%s'",
             _DB_PREFIX_ . self::$definition['table'],
-            SamedayConstants::MODULE_NAME
+            (int) $deleted,
+            pSQL(SamedayConstants::MODULE_NAME)
         );
 
         try {
@@ -25,9 +26,9 @@ class SamedayCarrierCore extends CarrierCore
     public static function findByCarrierId(int $carrierId)
     {
         $query = sprintf(
-            "SELECT * FROM %s WHERE `id_carrier`='%s'",
+            "SELECT * FROM %s WHERE `id_carrier` = %d",
             _DB_PREFIX_ . self::$definition['table'],
-            $carrierId
+            (int) $carrierId
         );
 
         try {

@@ -59,12 +59,19 @@ class SamedayPickupPoint extends ObjectModel
         ),
     );
 
+    private static function getLiveMode(): int
+    {
+        return (int) Configuration::get('SAMEDAY_LIVE_MODE', 0);
+    }
+
     public static function getDefaultPickupPoint()
     {
-        $liveMode = (int)Configuration::get('SAMEDAY_LIVE_MODE', 0);
         return Db::getInstance()->getRow(
-            "SELECT s.* FROM " . _DB_PREFIX_ . self::TABLE_NAME .
-            " s WHERE s.live_mode = '{$liveMode}' AND s.is_default = " . (int) 1
+            sprintf(
+                "SELECT s.* FROM %s s WHERE s.live_mode = %d AND s.is_default = 1",
+                _DB_PREFIX_ . self::TABLE_NAME,
+                self::getLiveMode()
+            )
         );
     }
 
@@ -96,18 +103,26 @@ class SamedayPickupPoint extends ObjectModel
 
     public static function getPickupPoints()
     {
-        $liveMode = (int)Configuration::get('SAMEDAY_LIVE_MODE', 0);
         return Db::getInstance()->executeS(
-            "SELECT * FROM " . _DB_PREFIX_ . self::TABLE_NAME . " WHERE live_mode = '{$liveMode}'"
+            sprintf(
+                "SELECT * FROM %s WHERE live_mode = %d",
+                _DB_PREFIX_ . self::TABLE_NAME,
+                self::getLiveMode()
+            )
         );
     }
 
     public static function findBySamedayId($id)
     {
-        $liveMode = (int)Configuration::get('SAMEDAY_LIVE_MODE', 0);
+        $id = (int) $id;
+
         return Db::getInstance()->getRow(
-            "SELECT s.* FROM " . _DB_PREFIX_ . self::TABLE_NAME .
-            " s WHERE s.live_mode = '{$liveMode}' AND s.id_pickup_point = " . (int)$id
+            sprintf(
+                "SELECT s.* FROM %s s WHERE s.live_mode = %d AND s.id_pickup_point = %d",
+                _DB_PREFIX_ . self::TABLE_NAME,
+                self::getLiveMode(),
+                $id
+            )
         );
     }
 }

@@ -63,7 +63,7 @@ class SamedayOrderLocker extends ObjectModel
         $sql = new DbQuery();
         $sql->from(self::TABLE_NAME);
         $sql->select('*');
-        $sql->where('id_order=' . $orderId);
+        $sql->where('id_order = ' . (int) $orderId);
 
         $locker = Db::getInstance()->getRow($sql);
 

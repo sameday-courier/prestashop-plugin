@@ -44,38 +44,54 @@ class SamedayAwbParcel extends ObjectModel
 
     public static function findParcelsByAwbId($awbId)
     {
+        $awbId = (int) $awbId;
+
         return Db::getInstance()->executeS(
-            "SELECT p.* FROM " . _DB_PREFIX_ . self::TABLE_NAME . " p WHERE p.id_awb = " . (int)$awbId
+            sprintf(
+                "SELECT p.* FROM %s p WHERE p.id_awb = %d",
+                _DB_PREFIX_ . self::TABLE_NAME,
+                $awbId
+            )
         );
     }
 
     public static function findByAwbNumber($awbNumber)
     {
         $awbNumber = pSQL($awbNumber);
+
         return Db::getInstance()->getRow(
-            "SELECT p.* FROM " . _DB_PREFIX_ . self::TABLE_NAME . " p WHERE p.awb_number = '{$awbNumber}'"
+            sprintf(
+                "SELECT p.* FROM %s p WHERE p.awb_number = '%s'",
+                _DB_PREFIX_ . self::TABLE_NAME,
+                $awbNumber
+            )
         );
     }
 
     public static function getLastPosition($awb)
     {
+        $awb = (int) $awb;
+
         return Db::getInstance()->getValue(
-            "SELECT a.position FROM " . _DB_PREFIX_ . self::TABLE_NAME .
-            " a WHERE a.id_awb = " . (int)$awb . " ORDER BY a.position DESC"
+            sprintf(
+                "SELECT a.position FROM %s a WHERE a.id_awb = %d ORDER BY a.position DESC",
+                _DB_PREFIX_ . self::TABLE_NAME,
+                $awb
+            )
         );
     }
 
     public static function deleteAwbParcels($awbId)
     {
-        return Db::getInstance()->delete(self::TABLE_NAME, 'id_awb = ' . (int)$awbId);
+        return Db::getInstance()->delete(self::TABLE_NAME, 'id_awb = ' . (int) $awbId);
     }
 
     public static function updateStatusSync($id, $status)
     {
         return Db::getInstance()->update(
             SamedayAwbParcel::TABLE_NAME,
-            array('status_sync' => serialize($status)),
-            'id = '. (int) $id
+            array('status_sync' => pSQL(serialize($status), true)),
+            'id = ' . (int) $id
         );
     }
 }

@@ -65,7 +65,7 @@ class SamedayCity extends ObjectModel
             sprintf(
                 "SELECT * FROM %s WHERE `city_id` = %d",
                 _DB_PREFIX_ . self::TABLE_NAME,
-                $cityId
+                (int) $cityId
             )
         );
     }
@@ -92,11 +92,12 @@ class SamedayCity extends ObjectModel
     {
         $cities = [];
         foreach (SamedayConstants::DEFAULTS_COUNTRIES as $countryCode => $country) {
+            $countryCode = pSQL(strtoupper($countryCode));
             $countryId = Db::getInstance()->getRow(
                 sprintf(
                     "SELECT id_country FROM %s WHERE iso_code = '%s'",
                     _DB_PREFIX_ . "country",
-                    strtoupper($countryCode)
+                    $countryCode
                 )
             )['id_country'] ?? null;
 
@@ -105,9 +106,9 @@ class SamedayCity extends ObjectModel
             }
 
             $states = Db::getInstance()->executeS(
-                sprintf("SELECT * FROM %s WHERE `id_country` = '%s'",
+                sprintf("SELECT * FROM %s WHERE `id_country` = %d",
                     _DB_PREFIX_ . 'state',
-                    $countryId
+                    (int) $countryId
                 )
             );
 
@@ -116,11 +117,12 @@ class SamedayCity extends ObjectModel
             }
 
             foreach ($states as $state) {
+                $countyCode = pSQL($state['iso_code']);
                 $cities[$countryId][$state['id_state']] =  Db::getInstance()->executeS(
                     sprintf("SELECT city_name AS name FROM %s WHERE `country_code` = '%s' AND `county_code` = '%s'",
                         _DB_PREFIX_ . self::TABLE_NAME,
                         $countryCode,
-                        $state['iso_code']
+                        $countyCode
                     )
                 );
             }

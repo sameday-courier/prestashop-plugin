@@ -78,6 +78,39 @@ class SamedayTools
     }
 
     /**
+     * Fetch and index rows by order ID.
+     *
+     * @param int[] $orderIds
+     * @param string $tableName
+     *
+     * @return array<int, array>
+     */
+    public static function getRowsByOrderIds(array $orderIds, $tableName): array
+    {
+        $orderIds = array_values(array_unique(array_filter(array_map('intval', $orderIds))));
+        if ($orderIds === [] || !preg_match('/^[A-Za-z0-9_]+$/', $tableName)) {
+            return [];
+        }
+
+        $rows = Db::getInstance()->executeS(
+            sprintf(
+                'SELECT * FROM %s WHERE id_order IN (%s)',
+                $tableName,
+                implode(',', $orderIds)
+            )
+        );
+
+        $result = [];
+        if (is_array($rows)) {
+            foreach ($rows as $row) {
+                $result[(int) $row['id_order']] = $row;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
      * Public module front-controller URL (works when modules/*.php is blocked on PS9).
      *
      * @param string $controller

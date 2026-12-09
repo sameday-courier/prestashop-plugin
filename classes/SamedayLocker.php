@@ -73,30 +73,22 @@ class SamedayLocker extends ObjectModel
     /**
      * @return int
      */
-    private static function checkMode()
+    private static function getLiveMode(): int
     {
         return (int) Configuration::get('SAMEDAY_LIVE_MODE', 0);
     }
 
     /**
-     * @param false $skipImport
      * @return array|bool|mysqli_result|PDOStatement|resource|null
-     * @throws PrestaShopDatabaseException
      */
-    public static function getLockers($skipImport = false)
+    public static function getLockers()
     {
-      $liveMode = self::checkMode();
-
-        if ((false === $skipImport)
-            && (time() > ((int) Configuration::get('SAMEDAY_LAST_LOCKERS')) + 86400))
-        {
-            $module = Module::getInstanceByName('samedaycourier');
-            // $module->importLockers();
-            // Configuration::updateValue('SAMEDAY_LAST_LOCKERS', time());
-        }
-
         return Db::getInstance()->executeS(
-            "SELECT * FROM " . _DB_PREFIX_ . self::TABLE_NAME . " WHERE live_mode = '{$liveMode}'"
+            sprintf(
+                "SELECT * FROM %s WHERE live_mode = %d",
+                _DB_PREFIX_ . self::TABLE_NAME,
+                self::getLiveMode()
+            )
         );
     }
 
@@ -106,11 +98,15 @@ class SamedayLocker extends ObjectModel
      */
     public static function findBySamedayId($id)
     {
-        $liveMode = self::checkMode();
+        $id = (int) $id;
 
         return Db::getInstance()->getRow(
-            "SELECT s.* FROM " . _DB_PREFIX_ . self::TABLE_NAME .
-            " s WHERE s.live_mode = '{$liveMode}' AND s.id_locker = " . (int) $id
+            sprintf(
+                "SELECT s.* FROM %s s WHERE s.live_mode = %d AND s.id_locker = %d",
+                _DB_PREFIX_ . self::TABLE_NAME,
+                self::getLiveMode(),
+                $id
+            )
         );
     }
 }

@@ -50,8 +50,13 @@ class SamedayAwbParcelHistory extends ObjectModel
     public static function findByAwbNumber($awbNumber)
     {
         $awbNumber = pSQL($awbNumber);
+
         return Db::getInstance()->getRow(
-            "SELECT p.* FROM " . _DB_PREFIX_ . self::TABLE_NAME . " p WHERE p.awb_number = '{$awbNumber}'"
+            sprintf(
+                "SELECT p.* FROM %s p WHERE p.awb_number = '%s'",
+                _DB_PREFIX_ . self::TABLE_NAME,
+                $awbNumber
+            )
         );
     }
 }
