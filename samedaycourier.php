@@ -14,9 +14,6 @@
  * International Registered Trademark & Property of PrestaShop SA
  */
 
-use Sameday\Requests\SamedayGetServicesRequest;
-use Sameday\Sameday;
-
 if (!defined('_PS_VERSION_')) {
     exit;
 }
@@ -485,7 +482,7 @@ class SamedayCourier extends CarrierModule
         $crossborderLockerService = null;
 
         do {
-            $servicesRequest = new SamedayGetServicesRequest();
+            $servicesRequest = new \Sameday\Requests\SamedayGetServicesRequest();
             $servicesRequest->setPage($page++);
 
             if (Configuration::get('SAMEDAY_DEBUG_MODE', 0)) {
@@ -493,7 +490,7 @@ class SamedayCourier extends CarrierModule
                 $this->log($servicesRequest, SamedayConstants::DEBUG);
             }
 
-            $sameday = new Sameday($client);
+            $sameday = new \Sameday\Sameday($client);
 
             try {
                 $response = $sameday->getServices($servicesRequest);
@@ -1503,7 +1500,7 @@ class SamedayCourier extends CarrierModule
     private function importPickupPoints()
     {
         $client = $this->samedayApiHelper->getSamedayClient();
-        $sameday = new Sameday($client);
+        $sameday = new \Sameday\Sameday($client);
 
         $remotePickupPoints = [];
         $page = 1;
@@ -1576,7 +1573,7 @@ class SamedayCourier extends CarrierModule
     public function importLockers()
     {
         $client = $this->samedayApiHelper->getSamedayClient();
-        $sameday = new Sameday($client);
+        $sameday = new \Sameday\Sameday($client);
 
         $remoteLockers = [];
         $page = 1;
@@ -1721,7 +1718,7 @@ class SamedayCourier extends CarrierModule
         $pickupPoint = SamedayPickupPoint::getDefaultPickupPoint();
         $weight = $params->getTotalWeight() < 1 ? 1 : $params->getTotalWeight();
 
-        $sameday = new Sameday($this->samedayApiHelper->getSamedayClient());
+        $sameday = new \Sameday\Sameday($this->samedayApiHelper->getSamedayClient());
         $request = new \Sameday\Requests\SamedayPostAwbEstimationRequest(
             $pickupPoint['id_pickup_point'],
             null,
@@ -2625,7 +2622,7 @@ class SamedayCourier extends CarrierModule
         $form = Tools::getAllValues();
 
         try {
-            $samedayClient = new Sameday($this->samedayApiHelper->getSamedayClient());
+            $samedayClient = new \Sameday\Sameday($this->samedayApiHelper->getSamedayClient());
         } catch (Exception $exception) {
             $this->addMessage('danger', $this->l($exception->getMessage()));
             return;
@@ -2672,7 +2669,7 @@ class SamedayCourier extends CarrierModule
         }
 
         try {
-            $samedayClient = new Sameday\Sameday($this->samedayApiHelper->getSamedayClient());
+            $samedayClient = new \Sameday\Sameday($this->samedayApiHelper->getSamedayClient());
         } catch (Exception $exception) {
             $this->addMessage('danger', $this->l($exception->getMessage()));
             return;
@@ -2845,7 +2842,7 @@ class SamedayCourier extends CarrierModule
         }
 
         try {
-            $sameday = new Sameday($this->samedayApiHelper->getSamedayClient());
+            $sameday = new \Sameday\Sameday($this->samedayApiHelper->getSamedayClient());
             $response = $sameday->postAwb($request);
             $samedayAwb = new SamedayAwb();
             $samedayAwb->id_order = $order->id;
@@ -2928,7 +2925,7 @@ class SamedayCourier extends CarrierModule
         $width = Tools::getValue('sameday_package_width');
         $observation = Tools::getValue('sameday_observation');
 
-        $sameday = new Sameday($this->samedayApiHelper->getSamedayClient());
+        $sameday = new \Sameday\Sameday($this->samedayApiHelper->getSamedayClient());
 
         $request = new \Sameday\Requests\SamedayPostParcelRequest(
             $awb['awb_number'],
@@ -3386,10 +3383,10 @@ class SamedayCourier extends CarrierModule
     private function downloadAwb($order)
     {
         $awb = SamedayAwb::getOrderAwb($order);
-        $sameday = new Sameday\Sameday($this->samedayApiHelper->getSamedayClient());
-        $request = new Sameday\Requests\SamedayGetAwbPdfRequest(
+        $sameday = new \Sameday\Sameday($this->samedayApiHelper->getSamedayClient());
+        $request = new \Sameday\Requests\SamedayGetAwbPdfRequest(
             $awb['awb_number'],
-            new Sameday\Objects\Types\AwbPdfType(Configuration::get('SAMEDAY_AWB_PDF_FORMAT'))
+            new \Sameday\Objects\Types\AwbPdfType(Configuration::get('SAMEDAY_AWB_PDF_FORMAT'))
         );
         if (Configuration::get('SAMEDAY_DEBUG_MODE', 0)) {
             $this->log('Download awb', SamedayConstants::DEBUG);
@@ -3581,7 +3578,7 @@ class SamedayCourier extends CarrierModule
         $summaries = [];
         $histories = [];
 
-        $sameday = new Sameday($this->samedayApiHelper->getSamedayClient());
+        $sameday = new \Sameday\Sameday($this->samedayApiHelper->getSamedayClient());
         $parcels = SamedayAwbParcel::findParcelsByAwbId($awbId);
 
         foreach ($parcels as $parcel) {
@@ -4296,7 +4293,7 @@ class SamedayCourier extends CarrierModule
         }
 
         try {
-            $sameday = new Sameday($this->samedayApiHelper->getSamedayClient());
+            $sameday = new \Sameday\Sameday($this->samedayApiHelper->getSamedayClient());
             $response = $sameday->postAwb($request);
             $samedayAwb = new SamedayAwb();
             $samedayAwb->id_order = $order->id;
@@ -4404,8 +4401,8 @@ class SamedayCourier extends CarrierModule
         }
 
         try {
-            $sameday = new Sameday\Sameday($this->samedayApiHelper->getSamedayClient());
-            $request = new Sameday\Requests\SamedayDeleteAwbRequest($awbNumber);
+            $sameday = new \Sameday\Sameday($this->samedayApiHelper->getSamedayClient());
+            $request = new \Sameday\Requests\SamedayDeleteAwbRequest($awbNumber);
             if (Configuration::get('SAMEDAY_DEBUG_MODE', 0)) {
                 $this->log('Bulk cancel awb', SamedayConstants::DEBUG);
                 $this->log($request, SamedayConstants::DEBUG);
