@@ -37,11 +37,11 @@ $columnsToDrop = [
 $queryHelper = new SamedayGeneralQueryHelper();
 
 foreach ($tablesToDrop as $table) {
-    $queryHelper->dropTable(_DB_PREFIX_ . $table);
+    $queryHelper->dropTable($table);
 }
 
 foreach ($columnsToDrop as $column) {
-    $tableName = _DB_PREFIX_ . $column['fromTable'];
+    $tableName = $column['fromTable'];
     if ($queryHelper->isTableExists($tableName)) {
         $queryHelper->dropColumn($tableName, $column['columnName']);
     }

@@ -28,7 +28,7 @@ function upgrade_module_1_5_9($object)
     $generalHelper = new SamedayGeneralQueryHelper();
 
     $generalHelper->addNewColumn(
-        _DB_PREFIX_ . CartCore::$definition['table'],
+        CartCore::$definition['table'],
         'sameday_locker'
     );
 

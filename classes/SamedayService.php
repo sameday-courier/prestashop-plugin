@@ -112,14 +112,20 @@ class SamedayService extends ObjectModel
         ),
     );
 
+    /**
+     * @return int
+     */
+    private static function getLiveMode(): int
+    {
+        return (int) Configuration::get('SAMEDAY_LIVE_MODE', 0);
+    }
+
     public static function getServices($activeOnly = false, $limit = 0)
     {
-        $liveMode = Configuration::get('SAMEDAY_LIVE_MODE', 0);
-
         $query = sprintf(
-            "SELECT * FROM %s WHERE `live_mode` = '%s' AND `status` = 1",
+            "SELECT * FROM %s WHERE `live_mode` = %d AND `status` = 1",
             _DB_PREFIX_ . self::TABLE_NAME,
-            (int) $liveMode
+            self::getLiveMode()
         );
 
         if ($activeOnly) {
@@ -137,9 +143,9 @@ class SamedayService extends ObjectModel
     {
         return Db::getInstance()->executeS(
             sprintf(
-                "SELECT * FROM %s WHERE live_mode='%s'",
+                "SELECT * FROM %s WHERE live_mode=%d",
                 _DB_PREFIX_ . self::TABLE_NAME,
-                Configuration::get('SAMEDAY_LIVE_MODE', 0)
+                self::getLiveMode()
             )
         );
     }
@@ -196,14 +202,14 @@ class SamedayService extends ObjectModel
      *
      * @return bool
      */
-    public static function updateService($code, $optionalTaxes, $id)
+    public static function updateService($code, $optionalTaxes, $id): bool
     {
         return Db::getInstance()->update(
             self::TABLE_NAME,
             array(
                 'disabled' => 0,
-                'code' => $code,
-                'service_optional_taxes' => $optionalTaxes
+                'code' => pSQL((string) $code),
+                'service_optional_taxes' => pSQL((string) $optionalTaxes, true)
             ),
             'id =' . (int) $id
         );
@@ -219,9 +225,9 @@ class SamedayService extends ObjectModel
         return Db::getInstance()->update(
             self::TABLE_NAME,
             array(
-                'status' => $service['status'],
+                'status' => (int) $service['status'],
             ),
-            'id =' . $service['id']
+            'id =' . (int) $service['id']
         );
     }
 
@@ -230,27 +236,42 @@ class SamedayService extends ObjectModel
      *
      * @return bool
      */
-    public static function deleteService($id)
+    public static function deleteService($id): bool
     {
         return Db::getInstance()->delete(
             self::TABLE_NAME,
-            'id = ' . $id
+            'id = ' . (int) $id
         );
     }
 
-    public static function deactivateAllServices($liveMode = false)
+    /**
+     * @return bool
+     */
+    public static function deactivateAllServices(): bool
     {
-        return Db::getInstance()->update(self::TABLE_NAME, array('disabled' => 1), 'live_mode = '. (int) $liveMode);
+        return Db::getInstance()->update(
+            self::TABLE_NAME,
+            array('disabled' => 1),
+            'live_mode = ' . self::getLiveMode()
+        );
     }
 
+    /**
+     * @param $code
+     *
+     * @return array|bool|object|null
+     */
     public static function findByCode($code)
     {
         $code = pSQL($code);
-        $liveMode = Configuration::get('SAMEDAY_LIVE_MODE', 0);
 
         return Db::getInstance()->getRow(
-            "SELECT s.* FROM " . _DB_PREFIX_ . self::TABLE_NAME .
-            " s WHERE s.code = '{$code}' AND s.live_mode = '{$liveMode}'"
+            sprintf(
+                "SELECT s.* FROM %s s WHERE s.code = '%s' AND s.live_mode = %d",
+                _DB_PREFIX_ . self::TABLE_NAME,
+                $code,
+                self::getLiveMode()
+            )
         );
     }
 
@@ -272,21 +293,41 @@ class SamedayService extends ObjectModel
         );
     }
 
+    /**
+     * @param $id_carrier
+     *
+     * @return array|bool|object|null
+     */
     public static function findByCarrierId($id_carrier)
     {
-        $liveMode = Configuration::get('SAMEDAY_LIVE_MODE', 0);
+        $id_carrier = (int) $id_carrier;
 
         return Db::getInstance()->getRow(
-            "SELECT s.* FROM " . _DB_PREFIX_ . self::TABLE_NAME . " s WHERE s.live_mode = '{$liveMode}' AND s.id_carrier = " . (int)$id_carrier
+            sprintf(
+                "SELECT s.* FROM %s s WHERE s.live_mode = %d AND s.id_carrier = %d",
+                _DB_PREFIX_ . self::TABLE_NAME,
+                self::getLiveMode(),
+                $id_carrier
+            )
         );
     }
 
+    /**
+     * @param $id_service
+     *
+     * @return array|bool|object|null
+     */
     public static function findByIdService($id_service)
     {
-        $liveMode = Configuration::get('SAMEDAY_LIVE_MODE', 0);
+        $id_service = (int) $id_service;
 
         return Db::getInstance()->getRow(
-            "SELECT s.* FROM " . _DB_PREFIX_ . self::TABLE_NAME . " s WHERE s.live_mode = '{$liveMode}' AND s.id_service = " . (int)$id_service
+            sprintf(
+                "SELECT s.* FROM %s s WHERE s.live_mode = %d AND s.id_service = %d",
+                _DB_PREFIX_ . self::TABLE_NAME,
+                self::getLiveMode(),
+                $id_service
+            )
         );
     }
 }

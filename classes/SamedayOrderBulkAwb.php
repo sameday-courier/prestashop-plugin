@@ -17,13 +17,20 @@ class SamedayOrderBulkAwb
     const STATUS_SUCCESS = 1;
     const STATUS_ERROR = 2;
 
+    /**
+     * @param int $orderId
+     *
+     * @return void
+     */
     public static function bulkEntry(int $orderId)
     {
-        $orderId = (int) $orderId;
-        $now = date('Y-m-d H:i:s');
+        $now = pSQL(date('Y-m-d H:i:s'));
         $exists = (int) Db::getInstance()->getValue(
-            'SELECT id_order FROM ' . _DB_PREFIX_ . self::TABLE_NAME .
-            ' WHERE id_order = ' . $orderId
+            sprintf(
+                'SELECT id_order FROM %s WHERE id_order = %d',
+                _DB_PREFIX_ . self::TABLE_NAME,
+                $orderId
+            )
         );
 
         if ($exists) {
@@ -34,19 +41,22 @@ class SamedayOrderBulkAwb
                     'feedback' => '',
                     'date_upd' => $now,
                 ],
-                'id_order = ' . $orderId
+                'id_order = ' . (int) $orderId
             );
 
             return;
         }
 
-        Db::getInstance()->insert(self::TABLE_NAME, [
-            'id_order' => $orderId,
-            'status' => self::STATUS_PENDING,
-            'feedback' => '',
-            'date_add' => $now,
-            'date_upd' => $now,
-        ]);
+        Db::getInstance()->insert(
+            self::TABLE_NAME,
+            [
+                'id_order' => $orderId,
+                'status' => self::STATUS_PENDING,
+                'feedback' => '',
+                'date_add' => $now,
+                'date_upd' => $now,
+            ]
+        );
     }
 
     public static function updateFeedback(int $orderId, int $status, array $payload)
@@ -57,8 +67,8 @@ class SamedayOrderBulkAwb
             self::TABLE_NAME,
             [
                 'status' => (int) $status,
-                'feedback' => json_encode($payload, JSON_UNESCAPED_UNICODE),
-                'date_upd' => date('Y-m-d H:i:s'),
+                'feedback' => pSQL((string) json_encode($payload, JSON_UNESCAPED_UNICODE), true),
+                'date_upd' => pSQL(date('Y-m-d H:i:s')),
             ],
             'id_order = ' . (int) $orderId
         );
@@ -71,24 +81,10 @@ class SamedayOrderBulkAwb
      */
     public static function getByOrderIds(array $orderIds): array
     {
-        $orderIds = array_values(array_unique(array_filter(array_map('intval', $orderIds))));
-        if ($orderIds === []) {
-            return [];
-        }
-
-        $rows = Db::getInstance()->executeS(
-            'SELECT * FROM ' . _DB_PREFIX_ . self::TABLE_NAME .
-            ' WHERE id_order IN (' . implode(',', $orderIds) . ')'
+        return SamedayTools::getRowsByOrderIds(
+            $orderIds,
+            _DB_PREFIX_ . self::TABLE_NAME
         );
-
-        $result = [];
-        if (is_array($rows)) {
-            foreach ($rows as $row) {
-                $result[(int) $row['id_order']] = $row;
-            }
-        }
-
-        return $result;
     }
 
     /**
@@ -96,11 +92,17 @@ class SamedayOrderBulkAwb
      */
     public static function clearWithoutGeneratedAwb(): array
     {
-        $rows = Db::getInstance()->executeS(
-            'SELECT b.id_order FROM ' . _DB_PREFIX_ . self::TABLE_NAME . ' b
-            LEFT JOIN ' . _DB_PREFIX_ . SamedayAwb::TABLE_NAME . ' a
+        $withoutGeneratedAwbQuery = sprintf(
+            'FROM %s b
+            LEFT JOIN %s a
                 ON a.id_order = b.id_order AND TRIM(a.awb_number) <> \'\'
-            WHERE a.id_order IS NULL'
+            WHERE a.id_order IS NULL',
+            _DB_PREFIX_ . self::TABLE_NAME,
+            _DB_PREFIX_ . SamedayAwb::TABLE_NAME
+        );
+
+        $rows = Db::getInstance()->executeS(
+            'SELECT b.id_order ' . $withoutGeneratedAwbQuery
         );
 
         $orderIds = [];
@@ -113,10 +115,7 @@ class SamedayOrderBulkAwb
         }
 
         Db::getInstance()->execute(
-            'DELETE b FROM ' . _DB_PREFIX_ . self::TABLE_NAME . ' b
-            LEFT JOIN ' . _DB_PREFIX_ . SamedayAwb::TABLE_NAME . ' a
-                ON a.id_order = b.id_order AND TRIM(a.awb_number) <> \'\'
-            WHERE a.id_order IS NULL'
+            'DELETE b ' . $withoutGeneratedAwbQuery
         );
 
         return $orderIds;
@@ -128,17 +127,30 @@ class SamedayOrderBulkAwb
     }
 
     /**
+     * @param SamedayCourier $module
+     * @param int $orderId
      * @param array|null $bulkRow
      * @param array|null $awbRow
+     *
+     * @return string
      */
-    public static function formatForGrid($bulkRow, $awbRow, SamedayCourier $module, int $orderId): string
+    public static function formatForGrid(
+        SamedayCourier $module,
+        int $orderId,
+        $bulkRow = null,
+        $awbRow = null
+    ): string
     {
-        $awbRowData = self::resolveAwbRowData($bulkRow, $awbRow);
+        $awbRowData = self::resolveAwbRowData($awbRow);
         if ($awbRowData !== null) {
             return self::buildAwbActionsHtml($orderId, $awbRowData, $module);
         }
 
-        $plain = self::formatPlainFeedback($bulkRow, $awbRow, $module);
+        $plain = self::formatPlainFeedback(
+            $bulkRow,
+            $awbRow,
+            $module->l('Pending')
+        );
         $escaped = htmlspecialchars($plain, ENT_QUOTES, 'UTF-8');
         if (
             is_array($bulkRow)
@@ -151,12 +163,14 @@ class SamedayOrderBulkAwb
     }
 
     /**
-     * @param array|null $bulkRow
-     * @param array|null $awbRow
+     * @param $bulkRow
+     * @param $awbRow
+     * @param string $pending
+     *
+     * @return string
      */
-    public static function formatPlainFeedback($bulkRow, $awbRow, Module $module): string
+    private static function formatPlainFeedback($bulkRow, $awbRow, string $pending): string
     {
-        $pending = $module->l('Pending');
         $empty = '—';
 
         if (is_array($bulkRow) && !empty($bulkRow)) {
@@ -186,16 +200,11 @@ class SamedayOrderBulkAwb
     }
 
     /**
-     * @param array|null $bulkRow
-     * @param array|null $awbRow
-     */
-    /**
-     * @param array|null $bulkRow
      * @param array|null $awbRow
      *
      * @return array|null
      */
-    private static function resolveAwbRowData($bulkRow, $awbRow)
+    private static function resolveAwbRowData($awbRow)
     {
         if (is_array($awbRow) && !empty($awbRow['awb_number']) && !empty($awbRow['id'])) {
             return $awbRow;
@@ -205,16 +214,24 @@ class SamedayOrderBulkAwb
     }
 
     /**
+     * @param int $orderId
      * @param array $awbRow
+     * @param SamedayCourier $module
+     *
+     * @return string
      */
-    private static function buildAwbActionsHtml(int $orderId, array $awbRow, SamedayCourier $module): string
+    private static function buildAwbActionsHtml(
+        int $orderId,
+        array $awbRow,
+        SamedayCourier $module
+    ): string
     {
         $awbNumber = (string) $awbRow['awb_number'];
         $awbId = (int) $awbRow['id'];
 
         $pdfUrl = SamedayTools::appendQueryParams($module->getBulkAwbAjaxUrl(), [
             'action' => 'download_awb_pdf',
-            'order_id' => (int) $orderId,
+            'order_id' => $orderId,
             'token' => $module->getBulkAwbAdminToken(),
         ]);
 

@@ -28,9 +28,9 @@ function upgrade_module_1_3_0($object)
     $queries[] = 'ALTER TABLE ' . _DB_PREFIX_ . SamedayService::TABLE_NAME . '
             ADD `service_optional_taxes` TEXT';
 
-    $samedayOpenPackageTableName = _DB_PREFIX_ . SamedayOpenPackage::TABLE_NAME;
+    $samedayOpenPackageTableName = SamedayOpenPackage::TABLE_NAME;
     if (false === (new SamedayGeneralQueryHelper())->isTableExists($samedayOpenPackageTableName)) {
-        $queries[] = 'CREATE TABLE `' . $samedayOpenPackageTableName ."` (
+        $queries[] = 'CREATE TABLE `' . _DB_PREFIX_ . $samedayOpenPackageTableName ."` (
           `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
           `id_order` int(11) unsigned NOT NULL,
           `is_open_package` tinyint(1) NOT NULL DEFAULT '0',

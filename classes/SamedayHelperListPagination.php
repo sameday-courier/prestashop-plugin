@@ -73,14 +73,15 @@ class SamedayHelperListPagination
 
     /**
      * @param string $table
-     * @param string $where
+     * @param int $liveMode
      *
      * @return int
      */
-    public static function countRows($table, $where = '1')
+    public static function countRows(string $table, int $liveMode): int
     {
         return (int) Db::getInstance()->getValue(
-            'SELECT COUNT(*) FROM `' . _DB_PREFIX_ . bqSQL($table) . '` WHERE ' . $where
+            'SELECT COUNT(*) FROM ' . self::getQuotedTableName($table) .
+            ' WHERE `live_mode` = ' . (int) $liveMode
         );
     }
 
@@ -88,23 +89,26 @@ class SamedayHelperListPagination
      * @param string $table
      * @param array $state
      * @param array $allowedOrderBy
-     * @param string $where
+     * @param int $liveMode
      * @param string $defaultOrderBy
      *
      * @return array
      * @throws PrestaShopDatabaseException
      */
-    public static function fetchRows($table, array $state, array $allowedOrderBy, $where = '1', $defaultOrderBy = 'id')
+    public static function fetchRows(
+        string $table,
+        array $state,
+        array $allowedOrderBy,
+        int $liveMode,
+        $defaultOrderBy = 'id'
+    ): array
     {
-        $orderBy = (string) $state['order_by'];
-        if (!in_array($orderBy, $allowedOrderBy, true)) {
-            $orderBy = $defaultOrderBy;
-        }
-        $orderWay = Tools::strtoupper((string) $state['order_way']) === 'DESC' ? 'DESC' : 'ASC';
+        $sort = self::normalizeSort($state, $allowedOrderBy, $defaultOrderBy);
 
         $rows = Db::getInstance()->executeS(
-            'SELECT * FROM `' . _DB_PREFIX_ . bqSQL($table) . '` WHERE ' . $where .
-            ' ORDER BY `' . bqSQL($orderBy) . '` ' . $orderWay .
+            'SELECT * FROM ' . self::getQuotedTableName($table) .
+            ' WHERE `live_mode` = ' . (int) $liveMode .
+            ' ORDER BY `' . bqSQL($sort['order_by']) . '` ' . $sort['order_way'] .
             ' LIMIT ' . (int) $state['offset'] . ', ' . (int) $state['limit']
         );
 
@@ -112,10 +116,67 @@ class SamedayHelperListPagination
     }
 
     /**
+     * Validate the requested sort column and direction.
+     *
+     * @param array $state
+     * @param array $allowedOrderBy
+     * @param string $defaultOrderBy
+     *
+     * @return array{order_by:string,order_way:string}
+     */
+    private static function normalizeSort(array $state, array $allowedOrderBy, $defaultOrderBy): array
+    {
+        if ($allowedOrderBy === []) {
+            throw new \InvalidArgumentException('At least one sortable column is required.');
+        }
+
+        foreach ($allowedOrderBy as $column) {
+            if (!is_string($column) || 1 !== preg_match('/\A[A-Za-z0-9_]+\z/', $column)) {
+                throw new \InvalidArgumentException('Invalid sortable column.');
+            }
+        }
+
+        $allowedOrderBy = array_values(array_unique($allowedOrderBy));
+        if (!is_string($defaultOrderBy) || !in_array($defaultOrderBy, $allowedOrderBy, true)) {
+            $defaultOrderBy = $allowedOrderBy[0];
+        }
+
+        $requestedOrderBy = isset($state['order_by']) && is_scalar($state['order_by'])
+            ? (string) $state['order_by']
+            : '';
+        $requestedOrderWay = isset($state['order_way']) && is_scalar($state['order_way'])
+            ? Tools::strtoupper((string) $state['order_way'])
+            : '';
+
+        return array(
+            'order_by' => in_array($requestedOrderBy, $allowedOrderBy, true)
+                ? $requestedOrderBy
+                : $defaultOrderBy,
+            'order_way' => $requestedOrderWay === 'DESC' ? 'DESC' : 'ASC',
+        );
+    }
+
+    /**
+     * Quote a module table name after validating it as a simple identifier.
+     *
+     * @param string $table
+     *
+     * @return string
+     */
+    private static function getQuotedTableName(string $table): string
+    {
+        if (1 !== preg_match('/\A[A-Za-z0-9_]+\z/', $table)) {
+            throw new \InvalidArgumentException('Invalid table name.');
+        }
+
+        return '`' . bqSQL(_DB_PREFIX_ . $table) . '`';
+    }
+
+    /**
      * @param string $listId
      * @param string $table
      * @param array $allowedOrderBy
-     * @param string $where
+     * @param int $liveMode
      * @param string $defaultOrderBy
      * @param Context|null $context
      * @param int $defaultLimit
@@ -127,18 +188,21 @@ class SamedayHelperListPagination
         $listId,
         $table,
         array $allowedOrderBy,
-        $where = '1',
+        int $liveMode,
         $defaultOrderBy = 'id',
         $context = null,
         $defaultLimit = self::DEFAULT_LIMIT
     ) {
         $state = self::resolveState($listId, $context, $defaultLimit);
-        $total = self::countRows($table, $where);
+        $sort = self::normalizeSort($state, $allowedOrderBy, $defaultOrderBy);
+        $state['order_by'] = $sort['order_by'];
+        $state['order_way'] = $sort['order_way'];
+        $total = self::countRows($table, $liveMode);
         $state = self::normalizeState($state, $total);
 
         return array(
             'list_id' => $listId,
-            'rows' => self::fetchRows($table, $state, $allowedOrderBy, $where, $defaultOrderBy),
+            'rows' => self::fetchRows($table, $state, $allowedOrderBy, $liveMode, $defaultOrderBy),
             'total' => $total,
             'state' => $state,
         );
@@ -162,11 +226,4 @@ class SamedayHelperListPagination
         $helper->orderWay = (string) $state['order_way'];
     }
 
-    /**
-     * @return string
-     */
-    public static function liveModeWhere()
-    {
-        return "live_mode = '" . (int) Configuration::get('SAMEDAY_LIVE_MODE', 0) . "'";
-    }
 }

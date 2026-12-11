@@ -23,6 +23,8 @@ include (__DIR__ . '/classes/autoload.php');
 
 /**
  * Class SamedayCourier
+ *
+ * @method string l(string $string, bool|string $specific = false, ?string $locale = null)
  */
 class SamedayCourier extends CarrierModule
 {
@@ -64,8 +66,6 @@ class SamedayCourier extends CarrierModule
     /**
      * @var string
      */
-    protected $ajaxRoute;
-
     /**
      * @var array
      */
@@ -180,8 +180,7 @@ class SamedayCourier extends CarrierModule
     {
         $this->name = 'samedaycourier';
         $this->tab = 'shipping_logistics';
-
-        $this->version = '1.8.14';
+        $this->version = '1.9.0';
         $this->author = 'Sameday Courier';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -197,11 +196,22 @@ class SamedayCourier extends CarrierModule
         $this->logger = new FileLogger(0);
         $this->logger->setFilename(__DIR__ . '/log/' . md5(date('Ymd')) . '_sameday.log');
         $this->messages = array();
-        $this->ajaxRoute = SamedayTools::getEndpointUrl('ajax', 'ajax.php', [
-            'token' => SamedayTools::getCronUrlToken(),
-        ]);
         $this->generalHelper = new SamedayGeneralHelper();
         $this->samedayApiHelper = new SamedayApiHelper();
+    }
+
+    /**
+     * Lazy BO Ajax URL (needs admin context + installed tab).
+     *
+     * @return string
+     */
+    private function getAdminOrderAjaxRoute()
+    {
+        $this->ensureAdminAjaxTab();
+
+        return SamedayTools::appendQueryParams(SamedayTools::getAdminAjaxUrl(), [
+            'token' => SamedayTools::getAdminAjaxToken(),
+        ]);
     }
 
     private function getMajorVersion(): int
@@ -302,6 +312,7 @@ class SamedayCourier extends CarrierModule
         }
 
         $result = parent::install()
+            && $this->installAdminAjaxTab()
             && $this->registerHook('actionCarrierUpdate')
             && $this->registerHook('displayAdminAfterHeader')
             && $this->registerHook('actionValidateOrder')
@@ -360,7 +371,7 @@ class SamedayCourier extends CarrierModule
         Configuration::deleteByName('SAMEDAY_COD_REFERENCES');
 
         $queryHelper = new SamedayGeneralQueryHelper();
-        if ($queryHelper->isTableExists(_DB_PREFIX_ . SamedayService::TABLE_NAME)) {
+        if ($queryHelper->isTableExists(SamedayService::TABLE_NAME)) {
             $services = SamedayService::getAllServices();
             if (is_array($services)) {
                 foreach ($services as $service) {
@@ -376,6 +387,8 @@ class SamedayCourier extends CarrierModule
         }
 
         include __DIR__ . '/sql/uninstall.php';
+
+        $this->uninstallAdminAjaxTab();
 
         return parent::uninstall();
     }
@@ -1078,7 +1091,7 @@ class SamedayCourier extends CarrierModule
             SamedayPickupPoint::TABLE_NAME,
             SamedayPickupPoint::TABLE_NAME,
             array('id', 'id_pickup_point', 'sameday_alias', 'county', 'city', 'address'),
-            SamedayHelperListPagination::liveModeWhere(),
+            (int) Configuration::get('SAMEDAY_LIVE_MODE', 0),
             'id',
             $this->context
         );
@@ -1144,14 +1157,13 @@ class SamedayCourier extends CarrierModule
      */
     private function generateAddPickupPointForm(): string
     {
+        $this->ensureAdminAjaxTab();
         $this->context->smarty->assign([
             'countries' => [SamedayConstants::DEFAULTS_COUNTRIES[$this->generalHelper->getHostCountry()]],
             'counties' => $this->samedayApiHelper->getSamedayCounties(),
             'cities' => $this->samedayApiHelper->getSamedayCities(),
-            'token' => SamedayTools::isPrestaShop9()
-                ? SamedayTools::getModuleAjaxToken()
-                : Tools::getAdminToken('Samedaycourier'),
-            'changeCountyAction' => SamedayTools::getEndpointUrl('ajax', 'ajax.php'),
+            'token' => SamedayTools::getAdminAjaxToken(),
+            'changeCountyAction' => SamedayTools::getAdminAjaxUrl(),
         ]);
 
         return $this->display(__FILE__, 'views/templates/admin/addNewPickupPoint.tpl');
@@ -1166,7 +1178,7 @@ class SamedayCourier extends CarrierModule
             SamedayLocker::TABLE_NAME,
             SamedayLocker::TABLE_NAME,
             array('id', 'id_locker', 'name', 'county', 'city', 'address', 'postal_code', 'lat', 'long'),
-            SamedayHelperListPagination::liveModeWhere(),
+            (int) Configuration::get('SAMEDAY_LIVE_MODE', 0),
             'id',
             $this->context
         );
@@ -1618,7 +1630,7 @@ class SamedayCourier extends CarrierModule
                     'sameday_id' => (int) $locker['id_locker']
                 );
             },
-            SamedayLocker::getLockers(true)
+            SamedayLocker::getLockers()
         );
 
         // Delete local lockers that aren't present in remote lockers anymore.
@@ -1796,11 +1808,7 @@ class SamedayCourier extends CarrierModule
             try {
                 Db::getInstance()->delete(
                     $table,
-                    sprintf(
-                        "%s = '%s'",
-                        'id_carrier',
-                        $carrier->id
-                    )
+                    'id_carrier = ' . (int) $carrier->id
                 );
             } catch (Exception $exception) { return; }
         }
@@ -1858,7 +1866,7 @@ class SamedayCourier extends CarrierModule
                             'id_range_price' => (int) $rangePrice->id,
                             'id_range_weight' => null,
                             'id_zone' => (int) $zone['id_zone'],
-                            'price' => $price
+                            'price' => (float) $price
                         ]
                     );
                 } catch (Exception $e) { return; }
@@ -2145,7 +2153,7 @@ class SamedayCourier extends CarrierModule
                 ),
                 'isLastMileToShow' => $isLastMileToShow,
                 'isOpenPackage' => ((int) SamedayOpenPackage::checkOrderIfIsOpenPackage($order->id)) > 0,
-                'ajaxRoute'     => $this->ajaxRoute,
+                'ajaxRoute'     => $this->getAdminOrderAjaxRoute() . '&action=awb_history',
                 'messages' => $this->messages
             )
         );
@@ -2508,7 +2516,7 @@ class SamedayCourier extends CarrierModule
             $this->smarty->assign('carrier_id', $params['cart']->id_carrier);
             $this->smarty->assign('label', Configuration::get('SAMEDAY_OPEN_PACKAGE_LABEL'));
 
-            $html = $this->display(__FILE__, self::TEMPLATE_VERSION[$fileVersion]['open_package_option']);
+            $html .= $this->display(__FILE__, self::TEMPLATE_VERSION[$fileVersion]['open_package_option']);
         }
 
         return $html;
@@ -2661,7 +2669,7 @@ class SamedayCourier extends CarrierModule
         }
 
         try {
-            $samedayClient = new Sameday\Sameday($this->samedayApiHelper->getSamedayClient());
+            $samedayClient = new \Sameday\Sameday($this->samedayApiHelper->getSamedayClient());
         } catch (Exception $exception) {
             $this->addMessage('danger', $this->l($exception->getMessage()));
             return;
@@ -2911,10 +2919,15 @@ class SamedayCourier extends CarrierModule
     {
         $awb = SamedayAwb::getOrderAwb($order->id);
         $position = SamedayAwbParcel::getLastPosition($awb['id']) + 1;
-        $weight = Tools::getValue('sameday_package_weight');
-        $height = Tools::getValue('sameday_package_height');
-        $length = Tools::getValue('sameday_package_length');
-        $width = Tools::getValue('sameday_package_width');
+        $getParcelValue = static function ($key) {
+            $value = Tools::getValue($key);
+
+            return is_array($value) ? reset($value) : $value;
+        };
+        $weight = $getParcelValue('sameday_package_weight');
+        $height = $getParcelValue('sameday_package_height');
+        $length = $getParcelValue('sameday_package_length');
+        $width = $getParcelValue('sameday_package_width');
         $observation = Tools::getValue('sameday_observation');
 
         $sameday = new \Sameday\Sameday($this->samedayApiHelper->getSamedayClient());
@@ -2940,6 +2953,31 @@ class SamedayCourier extends CarrierModule
             $parcel->position = $position;
             $parcel->save();
             $this->addMessage('success', $this->l('Parcel added to AWB'));
+        } catch (\Sameday\Exceptions\SamedayBadRequestException $e) {
+            $rawResponse = $e->getRawResponse();
+            if ($rawResponse) {
+                $this->log((string) $rawResponse->getBody(), SamedayConstants::ERROR);
+            }
+
+            $errors = [];
+            foreach ($e->getErrors() as $error) {
+                $field = !empty($error['key']) && is_array($error['key'])
+                    ? implode('.', $error['key'])
+                    : '';
+                $messages = $error['errors'] ?? '';
+                $message = is_array($messages)
+                    ? implode(', ', array_map('strval', $messages))
+                    : (string) $messages;
+
+                if ($message !== '') {
+                    $errors[] = $field !== '' ? $field . ': ' . $message : $message;
+                }
+            }
+
+            $this->addMessage(
+                'danger',
+                [!empty($errors) ? implode('; ', $errors) : $e->getMessage()]
+            );
         } catch (\Sameday\Exceptions\SamedayOtherException $e) {
             $response = json_decode($e->getRawResponse()->getBody());
             $this->addMessage('danger', $response->error->message);
@@ -3001,14 +3039,15 @@ class SamedayCourier extends CarrierModule
      */
     private function ensureAwbOrderStatusSchema()
     {
-        $tableName = _DB_PREFIX_ . SamedayAwb::TABLE_NAME;
+        $tableName = SamedayAwb::TABLE_NAME;
+        $prefixedTableName = bqSQL(_DB_PREFIX_ . $tableName);
         $generalHelper = new SamedayGeneralQueryHelper();
 
         if ($generalHelper->isTableExists($tableName)
             && !$generalHelper->isColumnExists($tableName, 'initial_order_status')
         ) {
             Db::getInstance()->execute(
-                'ALTER TABLE `' . $tableName . '` ADD `initial_order_status` INT(11) DEFAULT NULL'
+                'ALTER TABLE `' . $prefixedTableName . '` ADD `initial_order_status` INT(11) DEFAULT NULL'
             );
         }
 
@@ -3216,7 +3255,7 @@ class SamedayCourier extends CarrierModule
             Db::getInstance()->update(
                 'order_history',
                 [
-                    'date_add' => $now,
+                    'date_add' => pSQL($now),
                     'id_employee' => (int) $idEmployee,
                 ],
                 'id_order_history = ' . (int) $last['id_order_history']
@@ -3229,7 +3268,7 @@ class SamedayCourier extends CarrierModule
             'id_order' => (int) $orderId,
             'id_order_state' => (int) $orderStatusId,
             'id_employee' => (int) $idEmployee,
-            'date_add' => $now,
+            'date_add' => pSQL($now),
         ]);
     }
 
@@ -3374,10 +3413,10 @@ class SamedayCourier extends CarrierModule
     private function downloadAwb($order)
     {
         $awb = SamedayAwb::getOrderAwb($order);
-        $sameday = new Sameday\Sameday($this->samedayApiHelper->getSamedayClient());
-        $request = new Sameday\Requests\SamedayGetAwbPdfRequest(
+        $sameday = new \Sameday\Sameday($this->samedayApiHelper->getSamedayClient());
+        $request = new \Sameday\Requests\SamedayGetAwbPdfRequest(
             $awb['awb_number'],
-            new Sameday\Objects\Types\AwbPdfType(Configuration::get('SAMEDAY_AWB_PDF_FORMAT'))
+            new \Sameday\Objects\Types\AwbPdfType(Configuration::get('SAMEDAY_AWB_PDF_FORMAT'))
         );
         if (Configuration::get('SAMEDAY_DEBUG_MODE', 0)) {
             $this->log('Download awb', SamedayConstants::DEBUG);
@@ -3422,21 +3461,68 @@ class SamedayCourier extends CarrierModule
 
     public function getBulkAwbAjaxUrl(): string
     {
-        return SamedayTools::getEndpointUrl('ajax', 'ajax.php');
+        $this->ensureAdminAjaxTab();
+
+        return SamedayTools::getAdminAjaxUrl();
     }
 
     /**
-     * Token embedded in BO orders list for bulk AJAX.
-     * PS9: module AJAX token (FO controllers cannot rely on employee isLoggedBack / AdminOrders CSRF).
-     * Older PS: AdminOrders token (unchanged).
+     * Employee-session CSRF for BO bulk / AWB Ajax.
      */
     public function getBulkAwbAdminToken(): string
     {
-        if (SamedayTools::isPrestaShop9()) {
-            return SamedayTools::getModuleAjaxToken();
+        $this->ensureAdminAjaxTab();
+
+        return SamedayTools::getAdminAjaxToken();
+    }
+
+    /**
+     * @return bool
+     */
+    public function installAdminAjaxTab()
+    {
+        $className = SamedayAjaxHandler::ADMIN_AJAX_CONTROLLER;
+        if (Tab::getIdFromClassName($className)) {
+            return true;
         }
 
-        return Tools::getAdminTokenLite('AdminOrders');
+        $tab = new Tab();
+        $tab->active = true;
+        $tab->class_name = $className;
+        $tab->module = $this->name;
+        $tab->id_parent = -1;
+        $tab->name = [];
+        foreach (Language::getLanguages(false) as $language) {
+            $tab->name[(int) $language['id_lang']] = 'Sameday Ajax';
+        }
+
+        return (bool) $tab->add();
+    }
+
+    /**
+     * @return bool
+     */
+    public function uninstallAdminAjaxTab()
+    {
+        $idTab = (int) Tab::getIdFromClassName(SamedayAjaxHandler::ADMIN_AJAX_CONTROLLER);
+        if ($idTab <= 0) {
+            return true;
+        }
+
+        $tab = new Tab($idTab);
+        if (!Validate::isLoadedObject($tab)) {
+            return true;
+        }
+
+        return (bool) $tab->delete();
+    }
+
+    /**
+     * @return void
+     */
+    public function ensureAdminAjaxTab()
+    {
+        $this->installAdminAjaxTab();
     }
 
     /**
@@ -3455,10 +3541,10 @@ class SamedayCourier extends CarrierModule
         $awbRows = SamedayAwb::getByOrderIds([$orderId]);
 
         return SamedayOrderBulkAwb::formatForGrid(
-            $bulkRows[$orderId] ?? null,
-            $awbRows[$orderId] ?? null,
             $this,
-            $orderId
+            $orderId,
+            $bulkRows[$orderId] ?? null,
+            $awbRows[$orderId] ?? null
         );
     }
 
@@ -4345,8 +4431,8 @@ class SamedayCourier extends CarrierModule
         }
 
         try {
-            $sameday = new Sameday\Sameday($this->samedayApiHelper->getSamedayClient());
-            $request = new Sameday\Requests\SamedayDeleteAwbRequest($awbNumber);
+            $sameday = new \Sameday\Sameday($this->samedayApiHelper->getSamedayClient());
+            $request = new \Sameday\Requests\SamedayDeleteAwbRequest($awbNumber);
             if (Configuration::get('SAMEDAY_DEBUG_MODE', 0)) {
                 $this->log('Bulk cancel awb', SamedayConstants::DEBUG);
                 $this->log($request, SamedayConstants::DEBUG);
@@ -4533,10 +4619,10 @@ class SamedayCourier extends CarrierModule
         foreach ($list as &$row) {
             $orderId = (int) $row['id_order'];
             $row['sameday_feedback'] = SamedayOrderBulkAwb::formatForGrid(
-                $bulkRows[$orderId] ?? null,
-                $awbRows[$orderId] ?? null,
                 $this,
-                $orderId
+                $orderId,
+                $bulkRows[$orderId] ?? null,
+                $awbRows[$orderId] ?? null
             );
         }
         unset($row);
@@ -4616,10 +4702,10 @@ class SamedayCourier extends CarrierModule
         foreach ($records as &$record) {
             $orderId = (int) $record['id_order'];
             $record['sameday_feedback'] = SamedayOrderBulkAwb::formatForGrid(
-                $bulkRows[$orderId] ?? null,
-                $awbRows[$orderId] ?? null,
                 $this,
-                $orderId
+                $orderId,
+                $bulkRows[$orderId] ?? null,
+                $awbRows[$orderId] ?? null
             );
         }
         unset($record);

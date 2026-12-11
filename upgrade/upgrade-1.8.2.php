@@ -25,9 +25,9 @@ if (!defined('_PS_VERSION_')) {
  */
 function upgrade_module_1_8_2($object)
 {
-    $samedayCityTableName = _DB_PREFIX_ . SamedayCity::TABLE_NAME;
+    $samedayCityTableName = SamedayCity::TABLE_NAME;
     if (false === (new SamedayGeneralQueryHelper())->isTableExists($samedayCityTableName)) {
-        $query = 'CREATE TABLE `'. $samedayCityTableName . "` (
+        $query = 'CREATE TABLE `'. _DB_PREFIX_ . $samedayCityTableName . "` (
           `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
           `city_id` int(11) unsigned NOT NULL,
           `city_name` varchar(100) NOT NULL DEFAULT '',
