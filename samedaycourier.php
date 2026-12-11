@@ -1091,7 +1091,7 @@ class SamedayCourier extends CarrierModule
             SamedayPickupPoint::TABLE_NAME,
             SamedayPickupPoint::TABLE_NAME,
             array('id', 'id_pickup_point', 'sameday_alias', 'county', 'city', 'address'),
-            SamedayHelperListPagination::liveModeWhere(),
+            (int) Configuration::get('SAMEDAY_LIVE_MODE', 0),
             'id',
             $this->context
         );
@@ -1178,7 +1178,7 @@ class SamedayCourier extends CarrierModule
             SamedayLocker::TABLE_NAME,
             SamedayLocker::TABLE_NAME,
             array('id', 'id_locker', 'name', 'county', 'city', 'address', 'postal_code', 'lat', 'long'),
-            SamedayHelperListPagination::liveModeWhere(),
+            (int) Configuration::get('SAMEDAY_LIVE_MODE', 0),
             'id',
             $this->context
         );
