@@ -2516,7 +2516,7 @@ class SamedayCourier extends CarrierModule
             $this->smarty->assign('carrier_id', $params['cart']->id_carrier);
             $this->smarty->assign('label', Configuration::get('SAMEDAY_OPEN_PACKAGE_LABEL'));
 
-            $html = $this->display(__FILE__, self::TEMPLATE_VERSION[$fileVersion]['open_package_option']);
+            $html .= $this->display(__FILE__, self::TEMPLATE_VERSION[$fileVersion]['open_package_option']);
         }
 
         return $html;
@@ -2919,10 +2919,15 @@ class SamedayCourier extends CarrierModule
     {
         $awb = SamedayAwb::getOrderAwb($order->id);
         $position = SamedayAwbParcel::getLastPosition($awb['id']) + 1;
-        $weight = Tools::getValue('sameday_package_weight');
-        $height = Tools::getValue('sameday_package_height');
-        $length = Tools::getValue('sameday_package_length');
-        $width = Tools::getValue('sameday_package_width');
+        $getParcelValue = static function ($key) {
+            $value = Tools::getValue($key);
+
+            return is_array($value) ? reset($value) : $value;
+        };
+        $weight = $getParcelValue('sameday_package_weight');
+        $height = $getParcelValue('sameday_package_height');
+        $length = $getParcelValue('sameday_package_length');
+        $width = $getParcelValue('sameday_package_width');
         $observation = Tools::getValue('sameday_observation');
 
         $sameday = new \Sameday\Sameday($this->samedayApiHelper->getSamedayClient());
@@ -2948,6 +2953,31 @@ class SamedayCourier extends CarrierModule
             $parcel->position = $position;
             $parcel->save();
             $this->addMessage('success', $this->l('Parcel added to AWB'));
+        } catch (\Sameday\Exceptions\SamedayBadRequestException $e) {
+            $rawResponse = $e->getRawResponse();
+            if ($rawResponse) {
+                $this->log((string) $rawResponse->getBody(), SamedayConstants::ERROR);
+            }
+
+            $errors = [];
+            foreach ($e->getErrors() as $error) {
+                $field = !empty($error['key']) && is_array($error['key'])
+                    ? implode('.', $error['key'])
+                    : '';
+                $messages = $error['errors'] ?? '';
+                $message = is_array($messages)
+                    ? implode(', ', array_map('strval', $messages))
+                    : (string) $messages;
+
+                if ($message !== '') {
+                    $errors[] = $field !== '' ? $field . ': ' . $message : $message;
+                }
+            }
+
+            $this->addMessage(
+                'danger',
+                [!empty($errors) ? implode('; ', $errors) : $e->getMessage()]
+            );
         } catch (\Sameday\Exceptions\SamedayOtherException $e) {
             $response = json_decode($e->getRawResponse()->getBody());
             $this->addMessage('danger', $response->error->message);

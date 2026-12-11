@@ -100,7 +100,7 @@
                                         <table>
                                             <tr>
                                                 <td>
-                                                    <input type="number" name="sameday_package_weight[]"
+                                                    <input type="number" name="sameday_package_weight"
                                                            value="{$packageWeight|escape:'html':'UTF-8'}"
                                                            min="0.1"
                                                            placeholder="Weight"
@@ -111,7 +111,7 @@
                                                     >
                                                 </td>
                                                 <td>
-                                                    <input type="number" name="sameday_package_width[]"
+                                                    <input type="number" name="sameday_package_width"
                                                            value=""
                                                            min="0"
                                                            placeholder="Width"
@@ -122,7 +122,7 @@
                                             </tr>
                                             <tr>
                                                 <td>
-                                                    <input type="number" name="sameday_package_length[]"
+                                                    <input type="number" name="sameday_package_length"
                                                            value=""
                                                            min="0"
                                                            placeholder="Length"
@@ -130,7 +130,7 @@
                                                            class="form-control input-number">
                                                 </td>
                                                 <td>
-                                                    <input type="number" name="sameday_package_height[]"
+                                                    <input type="number" name="sameday_package_height"
                                                            value=""
                                                            min="0"
                                                            placeholder="Height"

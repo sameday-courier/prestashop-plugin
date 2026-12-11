@@ -24,16 +24,16 @@ class SamedayCart extends CartCore
      *
      * @return bool
      */
-    public function save($null_values = false, $auto_date = true)
+    public function save($null_values = false, $auto_date = true): bool
     {
         if (!(int) $this->id) {
             return false;
         }
 
-        return (bool) Db::getInstance()->update(
+        return Db::getInstance()->update(
             self::$definition['table'],
             [
-                'sameday_locker' => pSQL((string) $this->sameday_locker, true),
+                'sameday_locker' => pSQL($this->sameday_locker, true),
             ],
             'id_cart = ' . (int) $this->id
         );
